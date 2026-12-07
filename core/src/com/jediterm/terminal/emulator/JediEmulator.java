@@ -32,6 +32,9 @@ public class JediEmulator extends DataStreamIteratingEmulator {
   private static final int logThrottlerRatio = 100;
   private static int logThrottlerLimit = logThrottlerRatio;
 
+  private @NotNull MouseMode myMouseMode = MouseMode.MOUSE_REPORTING_NONE;
+  private @NotNull MouseFormat myMouseFormat = MouseFormat.MOUSE_FORMAT_XTERM;
+
   public JediEmulator(TerminalDataStream dataStream, Terminal terminal) {
     super(dataStream, terminal);
   }
@@ -202,6 +205,8 @@ public class JediEmulator extends DataStreamIteratingEmulator {
         break;
       case 'c': // RIS (Reset to Initial State) https://vt100.net/docs/vt510-rm/RIS.html
         terminal.reset(true);
+        myMouseMode = MouseMode.MOUSE_REPORTING_NONE;
+        myMouseFormat = MouseFormat.MOUSE_FORMAT_XTERM;
         break;
       case 'n': //Invoke the G2 Character Set as GL - locking shift 2 (LS2)
         myTerminal.mapCharsetToGL(2);
@@ -512,6 +517,8 @@ public class JediEmulator extends DataStreamIteratingEmulator {
         if (args.startsWithExclamationMark()) {
           // DECSTR (Soft Terminal Reset) https://vt100.net/docs/vt510-rm/DECSTR.html
           myTerminal.reset(false);
+          myMouseMode = MouseMode.MOUSE_REPORTING_NONE;
+          myMouseFormat = MouseFormat.MOUSE_FORMAT_XTERM;
           return true;
         }
         return false;
@@ -660,28 +667,28 @@ public class JediEmulator extends DataStreamIteratingEmulator {
           if (enabled) {
             setMouseMode(MouseMode.MOUSE_REPORTING_NORMAL);
           } else {
-            setMouseMode(MouseMode.MOUSE_REPORTING_NONE);
+            resetMouseMode(MouseMode.MOUSE_REPORTING_NORMAL);
           }
           return true;
         case 1001:
           if (enabled) {
             setMouseMode(MouseMode.MOUSE_REPORTING_HILITE);
           } else {
-            setMouseMode(MouseMode.MOUSE_REPORTING_NONE);
+            resetMouseMode(MouseMode.MOUSE_REPORTING_HILITE);
           }
           return true;
         case 1002:
           if (enabled) {
             setMouseMode(MouseMode.MOUSE_REPORTING_BUTTON_MOTION);
           } else {
-            setMouseMode(MouseMode.MOUSE_REPORTING_NONE);
+            resetMouseMode(MouseMode.MOUSE_REPORTING_BUTTON_MOTION);
           }
           return true;
         case 1003:
           if (enabled) {
             setMouseMode(MouseMode.MOUSE_REPORTING_ALL_MOTION);
           } else {
-            setMouseMode(MouseMode.MOUSE_REPORTING_NONE);
+            resetMouseMode(MouseMode.MOUSE_REPORTING_ALL_MOTION);
           }
           return true;
         case 1004:
@@ -690,23 +697,23 @@ public class JediEmulator extends DataStreamIteratingEmulator {
           return true;
         case 1005:
           if (enabled) {
-            myTerminal.setMouseFormat(MouseFormat.MOUSE_FORMAT_XTERM_EXT);
+            setMouseFormat(MouseFormat.MOUSE_FORMAT_XTERM_EXT);
           } else {
-            myTerminal.setMouseFormat(MouseFormat.MOUSE_FORMAT_XTERM);
+            resetMouseFormat(MouseFormat.MOUSE_FORMAT_XTERM_EXT);
           }
           return true;
         case 1006:
           if (enabled) {
-            myTerminal.setMouseFormat(MouseFormat.MOUSE_FORMAT_SGR);
+            setMouseFormat(MouseFormat.MOUSE_FORMAT_SGR);
           } else {
-            myTerminal.setMouseFormat(MouseFormat.MOUSE_FORMAT_XTERM);
+            resetMouseFormat(MouseFormat.MOUSE_FORMAT_SGR);
           }
           return true;
         case 1015:
           if (enabled) {
-            myTerminal.setMouseFormat(MouseFormat.MOUSE_FORMAT_URXVT);
+            setMouseFormat(MouseFormat.MOUSE_FORMAT_URXVT);
           } else {
-            myTerminal.setMouseFormat(MouseFormat.MOUSE_FORMAT_XTERM);
+            resetMouseFormat(MouseFormat.MOUSE_FORMAT_URXVT);
           }
           return true;
         case 1034:
@@ -1177,6 +1184,24 @@ public class JediEmulator extends DataStreamIteratingEmulator {
   }
 
   public void setMouseMode(MouseMode mouseMode) {
+    myMouseMode = mouseMode;
     myTerminal.setMouseMode(mouseMode);
+  }
+
+  private void resetMouseMode(@NotNull MouseMode mouseMode) {
+    if (myMouseMode == mouseMode) {
+      setMouseMode(MouseMode.MOUSE_REPORTING_NONE);
+    }
+  }
+
+  private void setMouseFormat(@NotNull MouseFormat mouseFormat) {
+    myMouseFormat = mouseFormat;
+    myTerminal.setMouseFormat(mouseFormat);
+  }
+
+  private void resetMouseFormat(@NotNull MouseFormat mouseFormat) {
+    if (myMouseFormat == mouseFormat) {
+      setMouseFormat(MouseFormat.MOUSE_FORMAT_XTERM);
+    }
   }
 }

@@ -2,8 +2,10 @@ package com.jediterm;
 
 import com.jediterm.core.Color;
 import com.jediterm.core.util.CellPosition;
+import com.jediterm.terminal.ArrayTerminalDataStream;
 import com.jediterm.terminal.CursorShape;
 import com.jediterm.terminal.emulator.ColorPalette;
+import com.jediterm.terminal.emulator.JediEmulator;
 import com.jediterm.terminal.model.TerminalLinesUtilKt;
 import com.jediterm.terminal.model.TerminalTextBuffer;
 import com.jediterm.util.TestSession;
@@ -18,6 +20,104 @@ import java.util.List;
  * @author traff
  */
 public class EmulatorTest extends EmulatorTestAbstract {
+  public void testRepeatPrecedingCharacter() throws IOException {
+    TestSession session = new TestSession(20, 2);
+    session.process("\033[3bab\033[2bc\033[bd\033[0b \033[2b!");
+    assertEquals("abbbccdd   !", session.getTerminalTextBuffer().getLine(0).getText());
+  }
+
+  public void testRepeatRequiresImmediatelyPrecedingAscii() throws IOException {
+    TestSession session = new TestSession(20, 2);
+    session.process("a\007\033[2bb\033[0m\033[2bcé\033[2bd\033[b\033[2b");
+    assertEquals("abcédd", session.getTerminalTextBuffer().getLine(0).getText());
+  }
+
+  public void testRepeatRejectsInvalidAndExcessiveCounts() throws IOException {
+    for (String parameter : List.of("?2", ">2", "2 ", "2;3", "2:3", ";2", "65536", "4294967298", "9".repeat(100))) {
+      TestSession session = new TestSession(10, 2);
+      session.process("x\033[" + parameter + "by");
+      assertEquals(parameter, "xy", session.getTerminalTextBuffer().getLine(0).getText());
+    }
+  }
+
+  public void testRepeatPreservesEmbeddedControls() throws IOException {
+    TestSession session = new TestSession(10, 2);
+    session.process("ab\033[2\rbZ");
+    assertEquals("Zb", session.getTerminalTextBuffer().getLine(0).getText());
+  }
+
+  public void testRepeatDoesNotReplayIncompleteEscape() throws IOException {
+    TestSession session = new TestSession(10, 2);
+    session.process("x\033[2\033bZ");
+    assertEquals("xZ", session.getTerminalTextBuffer().getLine(0).getText());
+  }
+
+  public void testRepeatMaximumCount() throws IOException {
+    TestSession session = new TestSession(256, 3);
+    session.process("x\033[65535b");
+    assertEquals("x".repeat(256), session.getTerminalTextBuffer().getLine(2).getText());
+    session.assertCursorPosition(257, 3);
+  }
+
+  public void testRepeatWithoutAutoWrapMatchesLiteralInput() throws IOException {
+    TestSession literal = new TestSession(5, 2);
+    TestSession repeated = new TestSession(5, 2);
+    literal.process("\033[?7lab" + "x".repeat(7));
+    repeated.process("\033[?7labx\033[6b");
+    assertEquals(literal.getTerminalTextBuffer().getScreenLines(), repeated.getTerminalTextBuffer().getScreenLines());
+  }
+
+  public void testRepeatWrapsOnlyWhenMoreTextArrives() throws IOException {
+    TestSession session = new TestSession(5, 3);
+    session.process("abc\033[7b");
+    TerminalTextBuffer buffer = session.getTerminalTextBuffer();
+    assertEquals("abccc", buffer.getLine(0).getText());
+    assertTrue(buffer.getLine(0).isWrapped());
+    assertEquals("ccccc", buffer.getLine(1).getText());
+    assertFalse(buffer.getLine(1).isWrapped());
+    session.assertCursorPosition(6, 2);
+    session.process("!");
+    assertTrue(buffer.getLine(1).isWrapped());
+    session.assertCursorPosition(2, 3);
+  }
+
+  public void testRepeatUsesDecodedGraphicAfterSingleShift() throws IOException {
+    TestSession session = new TestSession(10, 2);
+    // SS2 selects DEC graphics for one character, then ASCII for one under DEC graphics.
+    session.process("\033*0\033Nq\033[2b\033(0\033*B\033Nq\033[2bq");
+    assertEquals("\u2500qqq\u2500", session.getTerminalTextBuffer().getLine(0).getText());
+  }
+
+  public void testRepeatScrollsAtBottomMargin() throws IOException {
+    TestSession session = new TestSession(5, 2);
+    session.process("abc\033[9b!");
+    TerminalTextBuffer buffer = session.getTerminalTextBuffer();
+    assertEquals(1, buffer.getHistoryLinesCount());
+    assertEquals("abccc", buffer.getLine(-1).getText());
+    assertEquals("ccccc", buffer.getLine(0).getText());
+    assertTrue(buffer.getLine(0).isWrapped());
+    assertEquals("cc!", buffer.getLine(1).getText());
+    session.assertCursorPosition(4, 2);
+  }
+
+  public void testRepeatAcrossStreamRefills() throws IOException {
+    TestSession session = new TestSession(5, 4);
+    String input = "abcdx\033[10by";
+    ArrayTerminalDataStream stream = new ArrayTerminalDataStream(new char[1], 0, 0) {
+      private int index;
+
+      @Override
+      public char getChar() throws IOException {
+        if (isEmpty() && index < input.length()) pushChar(input.charAt(index++));
+        return super.getChar();
+      }
+    };
+    JediEmulator emulator = new JediEmulator(stream, session.getTerminal());
+    while (emulator.hasNext()) emulator.next();
+    assertEquals("abcdx\nxxxxx\nxxxxx\ny", session.getTerminalTextBuffer().getScreenLines().trim());
+    session.assertCursorPosition(2, 4);
+  }
+
   public void testSetCursorPosition() throws IOException {
     doTest(3, 4, "X00\n" +  //X wins
             "0X \n" +

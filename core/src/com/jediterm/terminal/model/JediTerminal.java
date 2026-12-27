@@ -64,6 +64,7 @@ public class JediTerminal implements Terminal, TerminalMouseListener, TerminalCo
   private final Tabulator myTabulator;
 
   private final GraphicSetState myGraphicSetState;
+  private char myLastGraphic;
 
   private MouseFormat myMouseFormat = MouseFormat.MOUSE_FORMAT_XTERM;
 
@@ -134,6 +135,24 @@ public class JediTerminal implements Terminal, TerminalMouseListener, TerminalCo
     writeDecodedCharacters(decodeUsingGraphicalState(normalized));
   }
 
+  @Override
+  public void repeatPrecedingCharacter(int count) {
+    char graphic = myLastGraphic;
+    if (graphic < ' ' || graphic > '~') return;
+
+    // A single shift may have expired. Reuse the decoded graphic without mapping it again.
+    while (count > 0) {
+      int available = distanceToLineEnd();
+      // At the right margin writeDecodedCharacters wraps before writing the next run.
+      if (available <= 0) available = myTerminalWidth;
+      if (available <= 0) return;
+      char[] run = new char[Math.min(count, available)];
+      Arrays.fill(run, graphic);
+      writeDecodedCharacters(run);
+      count -= run.length;
+    }
+  }
+
   private void writeDecodedCharacters(char[] string) {
     myTerminalTextBuffer.lock();
     try {
@@ -150,6 +169,7 @@ public class JediTerminal implements Terminal, TerminalMouseListener, TerminalCo
       if (string.length != 0) {
         CharBuffer characters = newCharBuf(string);
         myTerminalTextBuffer.writeString(myCursorX, myCursorY, characters);
+        myLastGraphic = string[string.length - 1];
         myCursorX += characters.length();
         myDisplay.setCursor(myCursorX, myCursorY);
       }

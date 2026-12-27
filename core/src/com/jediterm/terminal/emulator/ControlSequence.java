@@ -112,6 +112,15 @@ public class ControlSequence {
 
   public boolean pushBackReordered(final TerminalDataStream channel) throws IOException {
     if (myUnhandledChars == null) return false;
+    if (myFinalChar == 'b') {
+      // A malformed REP must not turn parameter bytes into text. Preserve embedded controls.
+      for (int index = myUnhandledChars.size() - 1; index >= 0; index--) {
+        char ch = myUnhandledChars.get(index);
+        // ESC's final byte was already consumed. Replaying it would swallow the next character.
+        if (ch < ' ' && ch != Ascii.ESC) channel.pushChar(ch);
+      }
+      return true;
+    }
     final char[] bytes = new char[1024]; // can't be more than the whole buffer...
     int i = 0;
     for (final char b : myUnhandledChars) {
@@ -146,6 +155,19 @@ public class ControlSequence {
     bytes[i++] = myFinalChar;
     channel.pushBackBuffer(bytes, i);
     return true;
+  }
+
+  // Validate the original bytes since parsing into myArgv can overflow or skip empty parameters.
+  int getSingleDecimalParameter(int limit) {
+    int value = 0;
+    for (int i = 0; i < mySequenceString.length() - 1; i++) {
+      char c = mySequenceString.charAt(i);
+      if (c < '0' || c > '9') return -1;
+      long next = value * 10L + (c - '0');
+      if (next > limit) return -1;
+      value = (int)next;
+    }
+    return value;
   }
 
   int getCount() {

@@ -44,6 +44,10 @@ public interface Terminal {
 
   void writeCharacters(String string);
 
+  /** Repeat the last decoded printable ASCII character (CSI REP), if supported. */
+  default void repeatPrecedingCharacter(int count) {
+  }
+
   int distanceToLineEnd();
 
   void reverseIndex();

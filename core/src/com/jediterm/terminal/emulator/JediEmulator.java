@@ -32,12 +32,18 @@ public class JediEmulator extends DataStreamIteratingEmulator {
   private static final int logThrottlerRatio = 100;
   private static int logThrottlerLimit = logThrottlerRatio;
 
+  private static final int MAX_REPEAT_COUNT = 65_535;
+  private boolean myPreviousWasGraphic;
+
   public JediEmulator(TerminalDataStream dataStream, Terminal terminal) {
     super(dataStream, terminal);
   }
 
   @Override
   public void processChar(char ch, Terminal terminal) throws IOException {
+    // REP can only use the graphic immediately preceding its introducer.
+    boolean canRepeat = myPreviousWasGraphic;
+    myPreviousWasGraphic = false;
     switch (ch) {
       case 0:
         break;
@@ -75,7 +81,7 @@ public class JediEmulator extends DataStreamIteratingEmulator {
         terminal.horizontalTab();
         break;
       case Ascii.ESC: // ESC
-        processEscapeSequence(myDataStream.getChar(), myTerminal);
+        processEscapeSequence(myDataStream.getChar(), myTerminal, canRepeat);
         break;
       case SystemCommandSequence.OSC:
         processOsc();
@@ -90,6 +96,7 @@ public class JediEmulator extends DataStreamIteratingEmulator {
           String nonControlCharacters = readNonControlCharacters(terminal.distanceToLineEnd(), terminal.ambiguousCharsAreDoubleWidth());
 
           terminal.writeCharacters(nonControlCharacters);
+          myPreviousWasGraphic = !nonControlCharacters.isEmpty();
         }
         break;
     }
@@ -130,13 +137,13 @@ public class JediEmulator extends DataStreamIteratingEmulator {
     return result.substring(0, end);
   }
 
-  private void processEscapeSequence(char ch, Terminal terminal) throws IOException {
+  private void processEscapeSequence(char ch, Terminal terminal, boolean canRepeat) throws IOException {
     switch (ch) {
       case '[': // Control Sequence Introducer (CSI)
         ControlSequence args = new ControlSequence(myDataStream);
         if (!args.pushBackReordered(myDataStream)) {
           try {
-            boolean result = processControlSequence(args);
+            boolean result = processControlSequence(args, canRepeat);
             if (LOG.isDebugEnabled()) {
               if (result) {
                 LOG.debug("Control Sequence ({})", args.getDebugInfo());
@@ -444,7 +451,7 @@ public class JediEmulator extends DataStreamIteratingEmulator {
     return sb.toString();
   }
 
-  private boolean processControlSequence(ControlSequence args) {
+  private boolean processControlSequence(ControlSequence args, boolean canRepeat) {
     switch (args.getFinalChar()) {
       case '@':
         return insertBlankCharacters(args); //ICH
@@ -482,6 +489,12 @@ public class JediEmulator extends DataStreamIteratingEmulator {
         return scrollUp(args);
       case 'T': //SD
         return scrollDown(args);
+      case 'b': // Repeat Preceding Character (REP)
+        if (canRepeat) {
+          int count = args.getSingleDecimalParameter(MAX_REPEAT_COUNT);
+          if (count >= 0) myTerminal.repeatPrecedingCharacter(Math.max(1, count));
+        }
+        return true;
       case 'c': //Send Device Attributes (Primary DA)
         if (args.startsWithMoreMark()) { //Send Device Attributes (Secondary DA)
           return sendSecondaryDeviceAttributes(args);
